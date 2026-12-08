@@ -1,6 +1,6 @@
 {
 const CFG=window.APP_CONFIG||{};
-const CLOUD=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey);
+const CLOUD=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey)&&!/[?&]demo\b/.test(location.search); // ?demo = try it without an account
 const SUBJ={math:{name:'رياضيات',ic:'i-math'},arabic:{name:'لغتي العربية',ic:'i-arabic'},english:{name:'English',ic:'i-english'}};
 const ORDER=['arabic','math','english'];
 const GRADES=['','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر'];
@@ -69,10 +69,10 @@ const Demo={
  async addRequest(r){const x={id:uid(),...r};S.requests.unshift(x);this.sync();return x},
  async setRequest(){this.sync()},
  async delSet(id){S.sets=S.sets.filter(s=>s.id!==id);this.sync()},
- async generate({kid,subject,date,note,files},step){
-  step('نجهز الصور…');for(const f of files)await prepFile(f);
+ async generate({kid,subject,date,note,files,mode},step){
+  if(mode!=='suggest'){step('نجهز الصور…');for(const f of files)await prepFile(f)}
   step('نكتب الأسئلة…');await new Promise(r=>setTimeout(r,1400));
-  const set={id:uid(),kid,subject,date,title:(note||'مراجعة الدرس').slice(0,40)+' (تجريبي)',questions:demoQuestions(subject,young(kid))};
+  const set={id:uid(),kid,subject,date,title:(note||(mode==='suggest'?'درس مقترح':'مراجعة الدرس')).slice(0,40)+' (تجريبي)',questions:demoQuestions(subject,young(kid))};
   S.sets.push(set);this.sync();return set;
  }
 };
@@ -143,19 +143,19 @@ const Cloud={
  async addRequest(r){const x=this.chk(await this.sb.from('requests').insert({kid_id:r.kid,gift:r.gift,cost:r.cost}).select().single());const y={id:x.id,kid:x.kid_id,gift:x.gift,cost:x.cost,status:x.status,at:x.created_at};S.requests.unshift(y);return y},
  async setRequest(id,st){this.chk(await this.sb.from('requests').update({status:st}).eq('id',id))},
  async delSet(id){this.chk(await this.sb.from('sets').delete().eq('id',id));S.sets=S.sets.filter(s=>s.id!==id)},
- async generate({kid,subject,date,note,files},step){
+ async generate({kid,subject,date,note,files,mode},step){
   const paths=[];
-  for(let i=0;i<files.length;i++){
+  for(let i=0;mode!=='suggest'&&i<files.length;i++){
    step(`نرفع الصور (${i+1} من ${files.length})…`);
    const f=await prepFile(files[i]);
    const path=`${S.user.id}/${date}/${uid()}.${f.ext}`;
    this.chk(await this.sb.storage.from('lessons').upload(path,f.blob,{contentType:f.type,upsert:false}));
    paths.push(path);
   }
-  step('نقرأ الدرس ونكتب الأسئلة… (حوالي دقيقة)');
-  const {data,error}=await this.sb.functions.invoke('generate',{body:{kid_id:kid,subject,date,note,paths}});
+  step(mode==='suggest'?'نختار درس مناسب للصف ونكتب الأسئلة… (حوالي دقيقة)':'نقرأ الدرس ونكتب الأسئلة… (حوالي دقيقة)');
+  const {data,error}=await this.sb.functions.invoke('generate',{body:{kid_id:kid,subject,date,note,paths,mode}});
   if(error){let b={};try{b=await error.context.json()}catch(e){}const e=new Error(b.error||'fn');e.code=b.error;e.status=error.context&&error.context.status;throw e}
-  const set=this.mapSet(data.set);S.sets.push(set);return set;
+  const set=this.mapSet(data.set);if(!S.sets.some(x=>x.id===set.id))S.sets.push(set);return set;
  }
 };
 const API=CLOUD?Cloud:Demo;
@@ -260,7 +260,7 @@ function setupView(){
  return`${demoBar()}<div class="box"><h1>أهلاً بك!</h1><p class="mut">أضف أولادك عشان نجهز لكل واحد صفحته.</p>
  ${S.kids.map(k=>`<div class="kidrow ${thc(k.id)}"><b>${esc(k.name)} · <span class="mut">${gradeTxt(k.grade)}</span></b></div>`).join('')}
  ${kidForm()}
- ${S.kids.length?`<button class="go wide" style="margin-top:24px;background:var(--ok)" data-go="home">خلصت، يلا نبدأ</button>`:''}</div>`;
+ ${S.kids.length?`<button class="go wide" style="margin-top:24px;background:var(--ok)" data-go="home">خلصت، يلا نبدأ</button><p class="note">بعدها: لرفع درس أو طلب اقتراح، اضغط "ولي الأمر · رفع الدروس" فوق، والرمز المبدئي 1234.</p>`:''}</div>`;
 }
 
 /* ---------- kid views ---------- */
@@ -268,14 +268,14 @@ function home(){
  const card=k=>{const p=prog(k.id);const pl=dayPlan(k.id);const left=pl.todays.filter(s=>!p.done[s.id]).length+pl.late.length;
   return `<button class="half ${thc(k.id)}" data-kid="${esc(k.id)}">${scene(k.theme)}<div class="lbl"><div class="nm">${esc(k.name)}</div><div class="gr">${gradeTxt(k.grade)}</div>
   <div class="mini"><span>${ic('i-star')} ${p.earned-p.spent} نجمة</span><span>${left?left+' دروس تنتظرك':pl.todays.length?'خلصت اليوم':'ما في دروس اليوم'}</span></div></div></button>`};
- return `${demoBar()}<div class="top"><div class="brand">${esc(S.family.name||'منصتنا')}</div><button class="pbtn" data-go="pin">صفحة ولي الأمر</button></div>
+ return `${demoBar()}<div class="top"><div class="brand">${esc(S.family.name||'منصتنا')}</div><button class="pbtn" data-go="pin">${ic('i-camera')} ولي الأمر · رفع الدروس</button></div>
  <div class="halves">${S.kids.map(card).join('')}</div>
  <p class="hint mut">${fmtD(today())} · اضغط على اسمك وابدأ</p>`;
 }
 function kidView(k){
  const {todays,late,past,p}=dayPlan(k);
  const bySub=s=>todays.find(x=>x.subject===s&&!p.done[x.id])||todays.find(x=>x.subject===s);
- const stop=s=>{const st=bySub(s);if(!st)return`<div class="stop none"><div class="disc">${ic(SUBJ[s].ic)}</div><b>${SUBJ[s].name}</b><span>ما في درس اليوم</span></div>`;
+ const stop=s=>{const st=bySub(s);if(!st)return`<button class="stop none" data-suggest="${s}"><div class="disc">${ic(SUBJ[s].ic)}</div><b>${SUBJ[s].name}</b><span>ما في درس · اطلب مراجعة ✨</span></button>`;
   const d=p.done[st.id];return`<button class="stop ${d?'done':''}" data-set="${esc(st.id)}"><div class="disc">${ic(SUBJ[s].ic)}${d?`<span class="badge">${ic('i-check')}</span>`:''}</div><b>${SUBJ[s].name}</b><span>${d?`${d.s} من ${d.t}`:esc(st.title||'')}</span></button>`};
  const shown=new Set(ORDER.map(bySub).filter(Boolean).map(s=>s.id));
  const extra=todays.filter(s=>!shown.has(s.id));
@@ -295,6 +295,17 @@ function kidView(k){
   <div class="sec"><h2>أوسمتي</h2><div class="badges">${BADGES.map(b=>`<div class="medal ${p.badges.includes(b.id)?'got':''}">${ic('i-medal')}<div><b>${b.name}</b><small>${b.desc}</small></div></div>`).join('')}</div></div>
   ${past.length?`<div class="sec"><h2>راجع دروس سابقة</h2><p class="mut">الإعادة للتمرين، النجوم تنحسب أول مرة بس.</p><div class="cards">${past.slice(0,9).map(s=>setCard(s,'<span class="tag ok">تم</span>')).join('')}</div></div>`:''}
  </div></div>`;
+}
+
+async function kidSuggest(k,subject){
+ V={view:'kidbusy',kid:k,subject,step:'نجهز لك مراجعة…'};render();
+ try{
+  const set=await API.generate({kid:k,subject,date:today(),note:'',files:[],mode:'suggest'},s=>{if(V.view==='kidbusy'){V.step=s.replace(/ونكتب الأسئلة.*$/,'').trim()||s;render()}});
+  startQuiz(k,set.id);
+ }catch(e){console.error(e);toast(errMsg(e));go({view:'kid',kid:k})}
+}
+function kidBusyView(){
+ return`<div class="${thc(V.kid)}"><div class="busy"><div class="spin"></div><h2>نجهز لك مراجعة ${esc(SUBJ[V.subject].name)}</h2><p class="mut">لحظات بس… تقريباً دقيقة.</p></div></div>`;
 }
 
 /* ---------- quiz ---------- */
@@ -501,13 +512,15 @@ function uploadView(){
  <form id="upf" class="box ${thc(kid)}" style="max-width:640px">
   <div class="field"><span class="lab">لمين الدرس؟</span><div class="choices">${S.kids.map(k=>`<button type="button" class="choice ${k.id===kid?'on':''}" data-upk="${esc(k.id)}">${esc(k.name)}</button>`).join('')}</div></div>
   <div class="field"><span class="lab">المادة</span><div class="choices">${ORDER.map(s=>`<button type="button" class="choice ${s===u.subject?'on':''}" data-ups="${s}">${ic(SUBJ[s].ic)} ${SUBJ[s].name}</button>`).join('')}</div></div>
-  <div class="field"><span class="lab">صور الدرس (لحد ٦)</span>
+  <div class="field"><span class="lab">من وين الدرس؟</span><div class="choices"><button type="button" class="choice ${u.mode!=='suggest'?'on':''}" data-upm="photo">${ic('i-camera')} من صور الدرس</button><button type="button" class="choice ${u.mode==='suggest'?'on':''}" data-upm="suggest">✨ اقترح أنت حسب الصف</button></div></div>
+  ${u.mode==='suggest'?`<p class="note">المنصة تختار درس يناسب صف ${esc(kidName(kid))} في المنهج العماني لهذا الوقت من السنة، وما تكرر الدروس اللي قبل.</p>`:`<div class="field"><span class="lab">صور الدرس (لحد ٦)</span>
    <label class="drop">${ic('i-camera')}<b>صوّر أو اختر صور</b><span class="mut" style="font-size:14px">صفحة الكتاب أو ورقة النشاط، واضحة ومن قريب. PDF يمشي بعد.</span><input id="upfile" type="file" accept="image/*,application/pdf" multiple style="position:absolute;opacity:0;width:1px;height:1px"></label>
-   <div class="thumbs">${u.files.map((f,i)=>`<div class="thumb">${f.type==='application/pdf'?'PDF':`<img src="${u.urls[i]}" alt="">`}<button type="button" data-rmf="${i}" aria-label="شيل">×</button></div>`).join('')}</div></div>
+   <div class="thumbs">${u.files.map((f,i)=>`<div class="thumb">${f.type==='application/pdf'?'PDF':`<img src="${u.urls[i]}" alt="">`}<button type="button" data-rmf="${i}" aria-label="شيل">×</button></div>`).join('')}</div></div>`}
   <div class="field"><label for="update">يوم المراجعة</label><input id="update" type="date" value="${esc(u.date)}"></div>
-  <div class="field"><label for="upnote">ملاحظة (اختياري)</label><textarea id="upnote" maxlength="500" placeholder="مثلاً: ركّز على الجمع مع الحمل، أو: الدرس صفحة ٤٥ بس">${esc(u.note)}</textarea></div>
+  <div class="field"><label for="upnote">${u.mode==='suggest'?'موضوع معيّن؟ (اختياري)':'ملاحظة (اختياري)'}</label><textarea id="upnote" maxlength="500" placeholder="${u.mode==='suggest'?'مثلاً: جدول الضرب، أو: حرف الباء، أو: Animals':'مثلاً: ركّز على الجمع مع الحمل، أو: الدرس صفحة ٤٥ بس'}">${esc(u.note)}</textarea></div>
   ${u.err?`<div class="err">${esc(u.err)}</div>`:''}
-  <button class="go wide" style="margin-top:18px" ${u.files.length&&u.subject?'':'disabled'}>جهّز الأسئلة</button>
+  <button class="go wide" style="margin-top:18px" ${u.subject&&(u.mode==='suggest'||u.files.length)?'':'disabled'}>${u.mode==='suggest'?'اقترح درس':'جهّز الأسئلة'}</button>
+  ${u.subject?'':'<p class="note" style="text-align:center">اختر المادة أول.</p>'}
  </form>`;
 }
 function previewQ(q,i){
@@ -523,7 +536,7 @@ async function runUpload(){
  u.note=$('#upnote').value.trim();u.date=$('#update').value||today();
  u.busy=true;u.err='';render();
  try{
-  const set=await API.generate({kid,subject:u.subject,date:u.date,note:u.note,files:u.files},s=>{u.step=s;render()});
+  const set=await API.generate({kid,subject:u.subject,date:u.date,note:u.note,files:u.files,mode:u.mode},s=>{u.step=s;render()});
   u.urls.forEach(x=>URL.revokeObjectURL(x));
   V.up={...u,busy:false,result:set,files:[],urls:[]};
  }catch(e){console.error(e);u.busy=false;u.err=errMsg(e);if(e.code==='login'){S.user=null;go({view:'auth'});return}}
@@ -537,6 +550,7 @@ function render(){
  if(v==='loading')h='<div class="hint">جاري التحميل…</div>';
  else if(v==='auth')h=authView();
  else if(v==='newpw')h=newPwView();
+ else if(v==='kidbusy')h=kidBusyView();
  else if(v==='setup')h=setupView();
  else if(v==='kid')h=kidView(V.kid);
  else if(v==='quiz'&&Q)h=quizView();
@@ -558,7 +572,7 @@ function viewSet(){
  return`<div class="top"><button class="pbtn" data-go="parent">→ رجوع</button></div><div class="wrap ${thc(s.kid)}" style="padding-bottom:40px">
  <h1>${esc(s.title||'')}</h1><p class="mut">${esc(kidName(s.kid))} · ${esc(SUBJ[s.subject]?.name||'')} · ${fmtD(s.date)}</p>${s.questions.map(previewQ).join('')}</div>`;
 }
-const newUpload=kid=>({kid:kid||(S.kids[0]&&S.kids[0].id),subject:'',date:today(),note:'',files:[],urls:[],busy:false,step:'',err:'',result:null});
+const newUpload=kid=>({mode:'photo',kid:kid||(S.kids[0]&&S.kids[0].id),subject:'',date:today(),note:'',files:[],urls:[],busy:false,step:'',err:'',result:null});
 
 app.addEventListener('click',async e=>{
  const b=e.target.closest('button,[data-kid]');if(!b)return;
@@ -593,6 +607,8 @@ app.addEventListener('click',async e=>{
  if(d.view){go({view:'view',set:d.view});return}
  if(d.logout){if(!V.confirmOut){V.confirmOut=true;render();return}await API.signOut();S.user=null;go({view:'auth',mode:'in'});return}
  if(d.upk){V.up.kid=d.upk;keepNote();render();return}
+ if(d.upm){V.up.mode=d.upm;keepNote();render();return}
+ if(d.suggest){kidSuggest(V.kid,d.suggest);return}
  if(d.ups){V.up.subject=d.ups;keepNote();render();return}
  if(d.rmf!==undefined){const i=+d.rmf;URL.revokeObjectURL(V.up.urls[i]);V.up.files.splice(i,1);V.up.urls.splice(i,1);keepNote();render();return}
 });
@@ -634,7 +650,7 @@ app.addEventListener('submit',async e=>{
   if(await safe(()=>API.addKid({name,grade,theme}))){V.newTheme=null;V.addKid=false;toast('أضفنا '+name);render()}
   return;
  }
- if(f.id==='upf'){if(!V.up.files.length||!V.up.subject)return;runUpload();return}
+ if(f.id==='upf'){if(!V.up.subject||(V.up.mode!=='suggest'&&!V.up.files.length))return;runUpload();return}
  if(f.id==='giftf'){const name=$('#gname').value.trim(),cost=parseInt($('#gcost').value,10);if(!name||!(cost>0))return;if(await safe(()=>API.addGift({name,cost}))){S.gifts.sort((a,b)=>a.cost-b.cost);render();toast('أضفنا الهدية')}return}
  if(f.id==='famf'){S.family.name=$('#famname').value.trim();if(await safe(()=>API.saveFamily().then(()=>true))){toast('انحفظ');render()}return}
  if(f.id==='pinf'){const v=$('#newpin').value.trim();if(!/^\d{4}$/.test(v))return;const old=S.family.pin;S.family.pin=v;if(await safe(()=>API.saveFamily().then(()=>true)))toast('تغيّر الرمز');else S.family.pin=old;render();return}

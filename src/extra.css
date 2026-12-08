@@ -37,3 +37,5 @@
 .qprev .ans{color:var(--ok);font-weight:700}
 .qprev small{color:var(--mut)}
 .sethead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+button.stop.none .disc{opacity:.75}
+button.stop.none:hover .disc{opacity:1}

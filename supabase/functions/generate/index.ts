@@ -56,7 +56,7 @@ function systemPrompt(grade: number, subject: string, name: string) {
   const lang = subject === "english" ? "English (simple, at the child's level)" : "Modern Standard Arabic, easy words";
   return `You write daily review questions for a child in Oman who follows the Omani Ministry of Education curriculum.
 Child: ${name}, grade ${grade}. Subject: ${SUBJECT_NAME[subject]}.
-The parent photographed today's lesson pages or activity sheet. Write NEW practice questions that review exactly the skills on these pages, using similar but different examples. Do not copy the book's exercises word for word.
+Usually the parent photographed today's lesson pages or activity sheet. Write NEW practice questions that review exactly the skills on these pages, using similar but different examples. Do not copy the book's exercises word for word.
 
 Rules:
 - ${young ? "6 to 8 questions. Very short questions, mostly multiple choice and true/false, use emoji in \"pic\" for counting and pictures." : "9 to 11 questions. Mix the four types, include at least two word problems or sentence questions where the lesson allows."}
@@ -109,12 +109,13 @@ Deno.serve(async (req) => {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return reply(401, { error: "login" });
 
-  let body: { kid_id?: string; subject?: string; date?: string; note?: string; paths?: string[] };
+  let body: { kid_id?: string; subject?: string; date?: string; note?: string; paths?: string[]; mode?: string };
   try { body = await req.json(); } catch { return reply(400, { error: "bad json" }); }
   const { kid_id, subject, date } = body;
   const note = String(body.note || "").slice(0, 500);
   const paths = Array.isArray(body.paths) ? body.paths.slice(0, MAX_FILES) : [];
-  if (!kid_id || !SUBJECTS.includes(subject as typeof SUBJECTS[number]) || !paths.length) return reply(400, { error: "missing" });
+  const suggest = body.mode === "suggest";
+  if (!kid_id || !SUBJECTS.includes(subject as typeof SUBJECTS[number]) || (!suggest && !paths.length)) return reply(400, { error: "missing" });
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return reply(400, { error: "date" });
   if (paths.some((p) => !p.startsWith(user.id + "/"))) return reply(403, { error: "path" });
 
@@ -124,8 +125,19 @@ Deno.serve(async (req) => {
 
   const since = new Date(); since.setUTCHours(0, 0, 0, 0);
   const { count } = await sb.from("sets").select("id", { count: "exact", head: true })
-    .eq("source", "upload").gte("created_at", since.toISOString());
+    .in("source", ["upload", "suggest"]).gte("created_at", since.toISOString());
   if ((count ?? 0) >= DAILY_LIMIT) return reply(429, { error: "limit", limit: DAILY_LIMIT });
+
+  // suggested lessons: one per kid and subject per day (a kid can ask from their own page)
+  let recent: string[] = [];
+  if (suggest) {
+    const { data: today } = await sb.from("sets").select("*").eq("kid_id", kid_id).eq("subject", subject)
+      .eq("source", "suggest").gte("created_at", since.toISOString()).limit(1);
+    if (today && today.length) return reply(200, { set: today[0], reused: true });
+    const { data: past } = await sb.from("sets").select("title").eq("kid_id", kid_id).eq("subject", subject)
+      .order("created_at", { ascending: false }).limit(15);
+    recent = (past || []).map((r) => String(r.title || "")).filter(Boolean);
+  }
 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   for (const p of paths) {
@@ -139,10 +151,22 @@ Deno.serve(async (req) => {
       content.push({ type: "image", source: { type: "base64", media_type: type as "image/jpeg", data } });
     } else return reply(400, { error: "type", path: p });
   }
-  content.push({
-    type: "text",
-    text: note ? `Note from the parent: ${note}` : "Write the review questions for these pages.",
-  });
+  if (suggest) {
+    const month = new Date().toLocaleString("en", { month: "long", timeZone: "Asia/Muscat" });
+    content.push({
+      type: "text",
+      text: `There are no photos today: choose the lesson yourself.
+Pick one lesson that a grade ${kid.grade} child following the Omani Ministry of Education curriculum typically studies in ${SUBJECT_NAME[subject]} around ${month}.
+${recent.length ? `Do not repeat these recent lessons: ${recent.join(" | ")}.` : ""}
+${note ? `The parent asked for this topic: ${note}` : "If unsure, choose a core skill for this grade that needs regular practice."}
+Write the review questions for that lesson. Set usable to true.`,
+    });
+  } else {
+    content.push({
+      type: "text",
+      text: note ? `Note from the parent: ${note}` : "Write the review questions for these pages.",
+    });
+  }
 
   const client = new Anthropic(); // reads ANTHROPIC_API_KEY
   let msg;
@@ -172,7 +196,7 @@ Deno.serve(async (req) => {
   if (questions.length < 3) return reply(502, { error: "few questions" });
 
   const { data: set, error } = await sb.from("sets").insert({
-    kid_id, subject, date: date || undefined, title: String(out.title || "").slice(0, 80), questions, source: "upload",
+    kid_id, subject, date: date || undefined, title: String(out.title || "").slice(0, 80), questions, source: suggest ? "suggest" : "upload",
   }).select().single();
   if (error) return reply(500, { error: "save" });
 

@@ -1,6 +1,5 @@
-// Fill these two values from Supabase → Project Settings → API (the "anon public" key is safe to publish).
-// Leave them empty to run the app in demo mode (everything stays in this browser, questions are samples).
+// Supabase project "family-review". The publishable key is meant to be public; Row Level Security protects the data.
 window.APP_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://qtzzwyccbmbipqsfqimq.supabase.co",
+  supabaseAnonKey: "sb_publishable_f_IAHb1gKvV-N2G3rIspgw_JcHEAmPD"
 };

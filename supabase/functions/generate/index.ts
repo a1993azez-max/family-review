@@ -103,7 +103,8 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { error: "method" });
 
   const auth = req.headers.get("Authorization") || "";
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY")!;
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, anon, {
     global: { headers: { Authorization: auth } },
   });
   const { data: { user } } = await sb.auth.getUser();

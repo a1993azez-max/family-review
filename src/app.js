@@ -154,7 +154,7 @@ const Cloud={
   }
   step(mode==='suggest'?'نختار درس مناسب للصف ونكتب الأسئلة… (حوالي دقيقة)':'نقرأ الدرس ونكتب الأسئلة… (حوالي دقيقة)');
   const {data,error}=await this.sb.functions.invoke('generate',{body:{kid_id:kid,subject,date,note,paths,mode}});
-  if(error){let b={};try{b=await error.context.json()}catch(e){}const e=new Error(b.error||'fn');e.code=b.error;e.status=error.context&&error.context.status;throw e}
+  if(error){let b={};try{b=await error.context.json()}catch(e){}const e=new Error(b.error||'fn');e.code=b.error;e.status=error.context&&error.context.status;e.detail=[b.error,b.status||e.status].filter(Boolean).join(' ');throw e}
   const set=this.mapSet(data.set);if(!S.sets.some(x=>x.id===set.id))S.sets.push(set);return set;
  }
 };
@@ -170,7 +170,7 @@ async function prepFile(f){
  return {blob,ext:'jpg',type:'image/jpeg'};
 }
 const ERRS={limit:'وصلت حد اليوم من الدروس، جرّب بكرة.','not lesson':'الصور ما يبين فيها درس. صوّر صفحة الكتاب أو ورقة النشاط بوضوح.',busy:'الخدمة مشغولة الحين، جرّب بعد دقيقة.',refused:'ما قدرنا نجهز أسئلة من هذي الصور.','few questions':'ما طلع عدد كافي من الأسئلة، جرّب صور أوضح.',img:'وحدة من الصور ما انفتحت، جرّب صورة ثانية.',big:'ملف الـPDF كبير، الحد ١٠ ميقا.',login:'انتهت الجلسة، سجّل دخول مرة ثانية.'};
-const errMsg=e=>ERRS[e&&e.code]||(navigator.onLine===false?'ما في إنترنت.':'صار خطأ، جرّب مرة ثانية.');
+const errMsg=e=>ERRS[e&&e.code]||(navigator.onLine===false?'ما في إنترنت.':'صار خطأ، جرّب مرة ثانية.'+(e&&e.detail?` (رمز: ${e.detail})`:''));
 async function safe(fn,msg){try{return await fn()}catch(e){console.error(e);toast(msg||errMsg(e));return null}}
 
 /* ---------- view state ---------- */

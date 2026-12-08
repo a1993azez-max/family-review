@@ -56,6 +56,9 @@ create table if not exists requests (
   created_at timestamptz not null default now()
 );
 
+-- logged-in parents reach these tables through the API; RLS below limits them to their own rows
+grant select, insert, update, delete on families, kids, sets, progress, gifts, requests to authenticated;
+
 alter table families enable row level security;
 alter table kids     enable row level security;
 alter table sets     enable row level security;

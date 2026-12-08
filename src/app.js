@@ -56,6 +56,8 @@ const Demo={
  async signIn(email){this.read();if(!this.d)this.d={user:null,family:{name:'',pin:'1234'},kids:[],sets:[],gifts:START_GIFTS.map(g=>({id:uid(),...g})),requests:[],progress:{}};this.d.user={email};this.write();return {user:this.d.user}},
  async signUp(email){return this.signIn(email)},
  async signOut(){if(this.d){this.d.user=null;this.write()}},
+ async resetPassword(){},
+ async updatePassword(){return this.d.user},
  async load(){const d=this.d;Object.assign(S,{family:d.family,kids:d.kids,sets:d.sets,gifts:d.gifts,requests:d.requests,progress:d.progress})},
  sync(){Object.assign(this.d,{family:S.family,kids:S.kids,sets:S.sets,gifts:S.gifts,requests:S.requests,progress:S.progress});this.write()},
  async saveFamily(){this.sync()},
@@ -97,13 +99,17 @@ const Cloud={
  sb:null,
  async init(){
   const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-  this.sb=createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});
+  this.recovery=/type=recovery/.test(location.hash);
+  this.sb=createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  this.sb.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY'){this.recovery=true;go({view:'newpw'})}});
   const {data}=await this.sb.auth.getSession();
   return data.session?data.session.user:null;
  },
  async signIn(email,password){const {data,error}=await this.sb.auth.signInWithPassword({email,password});if(error)throw error;return {user:data.user}},
  async signUp(email,password){const {data,error}=await this.sb.auth.signUp({email,password});if(error)throw error;return {user:data.session?data.user:null,confirm:!data.session}},
  async signOut(){await this.sb.auth.signOut()},
+ async resetPassword(email){const {error}=await this.sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error},
+ async updatePassword(password){const {data,error}=await this.sb.auth.updateUser({password});if(error)throw error;this.recovery=false;history.replaceState(null,'',location.pathname);return data.user},
  chk(r){if(r.error)throw r.error;return r.data},
  async load(){
   const sb=this.sb;
@@ -216,6 +222,12 @@ ${Array.from({length:26},(_,i)=>{let s=(i+3)*16807%2147483647;const x=s%400;s=s*
 /* ---------- auth + setup ---------- */
 const demoBar=()=>CLOUD?'':'<div class="demo">نسخة تجريبية: البيانات في هذا الجهاز بس، والأسئلة أمثلة.</div>';
 function authView(){
+ if(V.mode==='forgot')return`${demoBar()}<div class="box th-blue"><h1 style="text-align:center">نسيت كلمة السر</h1>
+ <p class="mut" style="text-align:center">اكتب إيميلك، ونرسل لك رابط تختار منه كلمة سر جديدة.</p>
+ <form id="forgotf"><div class="field"><label for="em">الإيميل</label><input id="em" type="email" autocomplete="email" required dir="ltr" value="${esc(V.email||'')}"></div>
+ ${V.err?`<div class="err">${esc(V.err)}</div>`:''}${V.msg?`<div class="ok-msg">${esc(V.msg)}</div>`:''}
+ <button class="go wide" style="margin-top:18px" ${V.busy?'disabled':''}>أرسل الرابط</button></form>
+ <p style="text-align:center;margin-top:14px"><button class="link" data-auth="in">رجوع للدخول</button></p></div>`;
  const up=V.mode==='up';
  return`${demoBar()}<div class="box th-blue"><h1 style="text-align:center">منصة المراجعة اليومية</h1>
  <p class="mut" style="text-align:center">صوّر درس اليوم، وأولادك يلقون مراجعة جاهزة بشكل لعبة.</p>
@@ -225,8 +237,16 @@ function authView(){
   ${V.err?`<div class="err">${esc(V.err)}</div>`:''}${V.msg?`<div class="ok-msg">${esc(V.msg)}</div>`:''}
   <button class="go wide" style="margin-top:18px" ${V.busy?'disabled':''}>${up?'افتح حساب للعائلة':'دخول'}</button>
  </form>
+ ${up?'':'<p style="text-align:center;margin-top:10px"><button class="link" data-auth="forgot">نسيت كلمة السر؟</button></p>'}
  <p style="text-align:center;margin-top:14px">${up?'عندك حساب؟':'أول مرة؟'} <button class="link" data-auth="${up?'in':'up'}">${up?'سجّل دخول':'افتح حساب جديد'}</button></p>
  <p class="note" style="text-align:center">الحساب لولي الأمر. الأولاد يدخلون من نفس الجهاز بدون كلمة سر.</p></div>`;
+}
+function newPwView(){
+ return`<div class="box th-blue"><h1 style="text-align:center">كلمة سر جديدة</h1>
+ <form id="newpwf"><div class="field"><label for="npw">كلمة السر الجديدة</label><input id="npw" type="password" autocomplete="new-password" minlength="8" required dir="ltr"></div>
+ ${V.err?`<div class="err">${esc(V.err)}</div>`:''}
+ <button class="go wide" style="margin-top:18px" ${V.busy?'disabled':''}>احفظ وادخل</button></form>
+ <p class="note" style="text-align:center">٨ حروف أو أكثر.</p></div>`;
 }
 function kidForm(){
  const th=V.newTheme||Object.keys(THEMES)[S.kids.length%4];
@@ -516,6 +536,7 @@ function render(){
  const v=V.view;
  if(v==='loading')h='<div class="hint">جاري التحميل…</div>';
  else if(v==='auth')h=authView();
+ else if(v==='newpw')h=newPwView();
  else if(v==='setup')h=setupView();
  else if(v==='kid')h=kidView(V.kid);
  else if(v==='quiz'&&Q)h=quizView();
@@ -542,7 +563,7 @@ const newUpload=kid=>({kid:kid||(S.kids[0]&&S.kids[0].id),subject:'',date:today(
 app.addEventListener('click',async e=>{
  const b=e.target.closest('button,[data-kid]');if(!b)return;
  const d=b.dataset;
- if(d.auth){V={view:'auth',mode:d.auth==='up'?'up':'in',email:($('#em')||{}).value||''};render();return}
+ if(d.auth){V={view:'auth',mode:d.auth,email:($('#em')||{}).value||''};render();return}
  if(d.kid){go({view:'kid',kid:d.kid});return}
  if(d.go==='home'){if(V.view==='upload')V.up&&V.up.urls.forEach(x=>URL.revokeObjectURL(x));go({view:'home'});return}
  if(d.go==='pin'){pinBuf='';go({view:'pin'});return}
@@ -597,6 +618,16 @@ app.addEventListener('submit',async e=>{
    V.err=/invalid login/i.test(m)?'الإيميل أو كلمة السر غلط.':/already registered/i.test(m)?'هذا الإيميل عنده حساب، سجّل دخول.':/confirm/i.test(m)?'لازم تأكد الإيميل أول، شوف بريدك.':/password/i.test(m)?'كلمة السر لازم ٨ حروف أو أكثر.':errMsg(err);render()}
   return;
  }
+ if(f.id==='forgotf'){
+  const email=$('#em').value.trim();V.email=email;V.err='';V.msg='';V.busy=true;render();
+  try{await API.resetPassword(email);V.msg='أرسلنا رابط على إيميلك. افتحه من نفس الجهاز، واختر كلمة سر جديدة.'}catch(err){console.error(err);V.err=/rate|seconds/i.test(String(err&&err.message))?'انتظر دقيقة وجرّب مرة ثانية.':errMsg(err)}
+  V.busy=false;render();return;
+ }
+ if(f.id==='newpwf'){
+  const pw=$('#npw').value;V.err='';V.busy=true;render();
+  try{S.user=await API.updatePassword(pw);toast('تغيّرت كلمة السر');await enter()}catch(err){console.error(err);V.busy=false;V.err=/least|short|weak/i.test(String(err&&err.message))?'كلمة السر لازم ٨ حروف أو أكثر.':/different/i.test(String(err&&err.message))?'اختر كلمة سر مختلفة عن القديمة.':errMsg(err);render()}
+  return;
+ }
  if(f.id==='kidf'){
   const name=$('#kname').value.trim(),grade=parseInt($('#kgrade').value,10),theme=V.newTheme||Object.keys(THEMES)[S.kids.length%4];
   if(!name)return;
@@ -624,7 +655,8 @@ async function enter(){
 }
 (async()=>{
  try{S.user=await API.init()}catch(e){console.error(e);app.innerHTML='<div class="box"><h2>ما قدرنا نتصل</h2><p class="mut">تأكد من الإنترنت وجرّب مرة ثانية.</p><button class="go" onclick="location.reload()">جرّب مرة ثانية</button></div>';return}
- if(S.user)await enter();else go({view:'auth',mode:'in'});
+ if(CLOUD&&Cloud.recovery&&S.user)go({view:'newpw'});
+ else if(S.user)await enter();else go({view:'auth',mode:'in'});
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 })();
 }

@@ -545,11 +545,11 @@ function adminView(){
  return top+`<div class="wrap" style="padding-bottom:40px">
  <div class="pgrid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
   ${tile(t.families,'حسابات')}${tile(tried,'جرّبوا درس')}${tile(active,'نشطين هالأسبوع')}${tile(t.kids,'أطفال')}
-  ${tile(t.sets,'دروس تجهّزت')}${tile(t.sets_today,'دروس اليوم')}${tile(t.uploads+' / '+t.suggests,'صور / اقتراح')}${tile(t.solved,'دروس انحلّت')}
+  ${tile(t.sets,'دروس تجهّزت')}${tile(t.sets_today,'دروس اليوم')}${tile(t.uploads,'دروس من صور')}${tile(t.suggests,'دروس مقترحة')}${tile(t.solved,'دروس انحلّت')}
  </div>
  <div class="panel" style="margin-top:14px;overflow-x:auto"><h2>العائلات</h2>
  <table style="width:100%;border-collapse:collapse;font-size:15px"><thead><tr style="text-align:right;border-bottom:2px solid var(--line)"><th style="padding:8px">الإيميل</th><th>الحالة</th><th>سجّل</th><th>أطفال (الصفوف)</th><th>صور</th><th>اقتراح</th><th>انحلّ</th><th>آخر نشاط</th></tr></thead>
- <tbody>${F.map(f=>`<tr style="border-bottom:1px solid var(--line)"><td style="padding:8px" dir="ltr">${esc(f.email)}</td><td>${st(f)}</td><td>${ago(f.joined)}</td><td>${esc(f.kids)}${f.grades?' ('+esc(f.grades)+')':''}</td><td>${esc(f.uploads)}</td><td>${esc(f.suggests)}</td><td>${esc(f.solved)}</td><td>${ago(f.last_active)}</td></tr>`).join('')||'<tr><td colspan="8">ما في حسابات.</td></tr>'}</tbody></table>
+ <tbody>${F.map(f=>`<tr style="border-bottom:1px solid var(--line)"><td style="padding:8px" dir="ltr">${esc(f.email)}</td><td>${st(f)}</td><td>${ago(f.joined)}</td><td>${esc(f.kids)}${f.grades?' (الصف '+esc((String(f.grades).match(/\d+/g)||[]).join('، '))+')':''}</td><td>${esc(f.uploads)}</td><td>${esc(f.suggests)}</td><td>${esc(f.solved)}</td><td>${ago(f.last_active)}</td></tr>`).join('')||'<tr><td colspan="8">ما في حسابات.</td></tr>'}</tbody></table>
  <p class="note">"انحلّ" = دروس خلّصها الأولاد. ما تظهر أسماء الأطفال ولا الأسئلة. تكلفة Claude الفعلية تشوفها في Claude Console ← Usage.</p></div></div>`;
 }
 async function openAdmin(){V.adminData=null;V.adminErr='';go({view:'admin'});try{V.adminData=await API.adminStats()}catch(e){V.adminErr='ما قدرنا نجيب الأرقام: '+(e.message||e)}if(V.view==='admin')render()}

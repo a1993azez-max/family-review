@@ -545,15 +545,49 @@ function startQuiz(k,id){
 }
 const curQ=()=>Q.set.questions[Q.queue[Q.pos]];
 const isEn=()=>Q.set.subject==='english';
-function speak(text,en){
- try{const ss=window.speechSynthesis;if(!ss)return;ss.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=en?'en-US':'ar-SA';u.rate=Q&&young(Q.kid)?.85:.95;
-  const vs=ss.getVoices();const v=vs.find(x=>x.lang&&x.lang.toLowerCase().startsWith(en?'en':'ar'));if(v)u.voice=v;ss.speak(u)}catch(e){}
+/* speech: the device's own voices. Pick the clearest one, read slowly, pause between question and options. */
+const VKEY='fam-voice-v1';
+const vPrefs=()=>{try{return Object.assign({ar:'',en:'',rate:'slow'},JSON.parse(localStorage.getItem(VKEY)||'{}'))}catch(e){return {ar:'',en:'',rate:'slow'}}};
+const RATES={slower:.6,slow:.75,normal:.9};
+let VOICES=[];
+function loadVoices(){try{VOICES=speechSynthesis.getVoices()||[]}catch(e){VOICES=[]}return VOICES}
+try{speechSynthesis.addEventListener('voiceschanged',()=>{loadVoices();if(V.view==='parent')render()})}catch(e){}
+// skip novelty and robotic voices (Apple's sound-effect voices and the old Eloquence set)
+const BADV=/^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+const voicesFor=lang=>loadVoices().filter(v=>v.lang&&v.lang.toLowerCase().replace('_','-').startsWith(lang)&&!BADV.test(v.name||''));
+function voiceScore(v,lang){
+ const n=(v.name||'').toLowerCase();let s=0;
+ if(/natural|neural|online/.test(n))s+=50;           // Edge / Windows neural voices
+ if(/premium|enhanced|siri/.test(n))s+=45;            // Apple downloaded voices
+ if(/google/.test(n))s+=30;                           // Chrome / Android
+ if(lang==='ar'&&/maged|majed|hamed|zariyah|laila|hoda|naayf|salma|shakir|tarik|mona|amina|fatima/.test(n))s+=10;
+ if(lang==='ar'&&/sa|ae|om|eg|kw|qa|bh/.test((v.lang||'').toLowerCase().slice(3)))s+=5;
+ if(lang==='en'&&/en-us|en-gb/i.test(v.lang))s+=5;
+ if(/compact|espeak/.test(n))s-=40;
+ return s;
 }
+function bestVoice(lang){
+ const list=voicesFor(lang);if(!list.length)return null;
+ const want=vPrefs()[lang];const chosen=want&&list.find(v=>v.voiceURI===want||v.name===want);
+ return chosen||list.slice().sort((a,b)=>voiceScore(b,lang)-voiceScore(a,lang))[0];
+}
+const cleanSay=(t,en)=>String(t??'').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').replace(/_{2,}|\.{3,}|…/g,en?' blank ':' فراغ ').replace(/\s+/g,' ').trim();
+function speakParts(parts,en,opts={}){
+ try{const ss=window.speechSynthesis;if(!ss)return;ss.cancel();
+  const v=bestVoice(en?'en':'ar');const base=RATES[vPrefs().rate]||.75;
+  const rate=opts.rate||(Q&&young(Q.kid)?base*.92:base);
+  parts.map(t=>cleanSay(t,en)).filter(Boolean).forEach(t=>{const u=new SpeechSynthesisUtterance(t);u.lang=v?v.lang:(en?'en-US':'ar-SA');if(v)u.voice=v;u.rate=rate;u.pitch=1;ss.speak(u)});
+ }catch(e){}
+}
+const speak=(text,en)=>speakParts([text],en);
 function speakCur(auto){
  if(!Q)return;if(auto&&!young(Q.kid))return;
- const q=curQ();let t=q.say||q.q;
- if(q.t==='mc'&&young(Q.kid)&&!q.say)t+='. '+q.options.map(o=>String(o).replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu,'')).join('، ');
- speak(t,isEn());
+ const q=curQ();const en=isEn();
+ const parts=[q.say||q.q];
+ if(q.pic&&/[\p{L}\d]/u.test(q.pic)&&!/\p{Extended_Pictographic}/u.test(q.pic))parts.push(q.pic);
+ if(q.t==='mc'&&!q.say&&(young(Q.kid)||!auto)){parts.push(en?'Choose:':'اختر:');q.options.forEach(o=>parts.push(o))}
+ if(q.t==='tf'&&!q.say)parts.push(en?'True, or false?':'صح، أو خطأ؟');
+ speakParts(parts,en);
 }
 function quizView(){
  const q=curQ(),n=Q.set.questions.length,doneN=Object.keys(Q.first).length;
@@ -713,11 +747,24 @@ function parentView(){
    <form class="frm" id="famf"><input id="famname" placeholder="اسم المنصة (مثلاً: منصة عمر وريم)" maxlength="40" value="${esc(S.family.name)}" style="flex:2 1 12em"><button class="sbtn ok">حفظ الاسم</button></form>
    <form class="frm" id="pinf"><input id="newpin" inputmode="numeric" maxlength="4" pattern="\\d{4}" placeholder="رمز جديد (٤ أرقام)" required><button class="sbtn ok">تغيير الرمز</button></form>
    <p class="note">الرمز يمنع الأطفال من هذي الصفحة بس.</p>
+   <h3 style="margin-top:16px">صوت القراءة</h3>
+   ${voicePanel()}
    <p class="note">الحساب: <span dir="ltr">${esc(S.user&&S.user.email||'')}</span></p>
    <div class="frm"><button class="sbtn" data-logout="1">${V.confirmOut?'متأكد؟ الأولاد بيحتاجون دخول مرة ثانية':'تسجيل خروج'}</button></div>
   </div>
  </div></div>`;
 }
+function voicePanel(){
+ const pr=vPrefs();
+ const sel=(lang,label)=>{const list=voicesFor(lang);const cur=bestVoice(lang);
+  if(!list.length)return`<p class="note">${label}: ما في صوت ${lang==='ar'?'عربي':'إنجليزي'} في هذا الجهاز.</p>`;
+  return`<div class="frm" style="align-items:center"><label for="v-${lang}" style="min-width:5em">${label}</label><select id="v-${lang}" data-voice="${lang}" style="flex:1 1 12em;font-size:15px;padding:8px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px">${list.map(v=>`<option value="${esc(v.voiceURI||v.name)}" ${cur&&(v.voiceURI||v.name)===(cur.voiceURI||cur.name)?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select><button class="sbtn" data-testv="${lang}">جرّب</button></div>`};
+ return`${sel('ar','العربي')}${sel('en','English')}
+ <div class="frm"><span style="min-width:5em;align-self:center">السرعة</span>${[['slower','بطيء جداً'],['slow','بطيء'],['normal','عادي']].map(([k,t])=>`<button class="sbtn ${pr.rate===k?'ok':''}" data-rate="${k}">${t}</button>`).join('')}</div>
+ <p class="note">الإعداد يخص هذا الجهاز. لو الصوت مو واضح في الآيفون أو الآيباد: الإعدادات ← تسهيلات الاستخدام ← المحتوى المنطوق ← الأصوات ← العربية، ونزّل صوت "ماجد (محسّن)"، وبعدها اختاره هنا.</p>`;
+}
+function saveVPrefs(x){try{localStorage.setItem(VKEY,JSON.stringify(Object.assign(vPrefs(),x)))}catch(e){}}
+
 async function decide(id,st){
  const r=S.requests.find(x=>x.id===id);if(!r||r.status!=='pending')return;
  if(!await safe(()=>API.setRequest(id,st).then(()=>true)))return;
@@ -834,6 +881,8 @@ app.addEventListener('click',async e=>{
  if(d.delk){if(V.confirmKid!==d.delk){V.confirmKid=d.delk;render();return}V.confirmKid=null;await safe(()=>API.delKid(d.delk));render();return}
  if(d.dels){if(V.confirmDel!==d.dels){V.confirmDel=d.dels;render();return}V.confirmDel=null;if(await safe(()=>API.delSet(d.dels).then(()=>true))){toast('انحذف الدرس');if(V.view==='upload')go({view:'parent'});else render()}return}
  if(d.view){go({view:'view',set:d.view});return}
+ if(d.rate){saveVPrefs({rate:d.rate});render();speakParts([ 'هذا مثال على سرعة القراءة. كم تفاحة في الصورة؟' ],false);return}
+ if(d.testv){speakParts(d.testv==='ar'?['أهلاً! كم يساوي ثلاثة زائد اثنين؟','اختر:','أربعة','خمسة','ستة']:['Hello! Which one is a fruit?','Choose:','Apple','Chair','Car'],d.testv==='en');return}
  if(d.logout){if(!V.confirmOut){V.confirmOut=true;render();return}await API.signOut();S.user=null;go({view:'auth',mode:'in'});return}
  if(d.upk){V.up.kid=d.upk;keepNote();render();return}
  if(d.upm){V.up.mode=d.upm;keepNote();render();return}
@@ -843,6 +892,7 @@ app.addEventListener('click',async e=>{
 });
 function keepNote(){const n=$('#upnote'),dt=$('#update');if(n)V.up.note=n.value;if(dt)V.up.date=dt.value||V.up.date}
 app.addEventListener('change',e=>{
+ if(e.target.dataset&&e.target.dataset.voice){saveVPrefs({[e.target.dataset.voice]:e.target.value});return}
  if(e.target.id==='upfile'){
   keepNote();
   const add=[...e.target.files].filter(f=>/^image\//.test(f.type)||f.type==='application/pdf');
@@ -891,7 +941,7 @@ document.addEventListener('keydown',e=>{
 });
 // a kid opens the app in the morning: pick up the sets a parent uploaded since the page was last loaded
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.user&&CLOUD&&['home','kid'].includes(V.view))API.load().then(render).catch(()=>{})});
-try{speechSynthesis.getVoices()}catch(e){}
+loadVoices();
 
 async function enter(){
  V={view:'loading'};render();

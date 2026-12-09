@@ -504,7 +504,7 @@ function parentPanel(k){
 function parentView(){
  return`${demoBar()}<div class="top"><button class="pbtn" data-go="home">→ الرئيسية</button><div class="brand">صفحة ولي الأمر</div></div>
  <div class="wrap" style="padding-bottom:40px">
- <div class="uphero th-blue"><div><h2>صوّر درس اليوم</h2><div style="opacity:.92">ارفع صورة الكتاب أو ورقة النشاط، والأسئلة تجهز خلال دقيقة.</div></div><button class="go" data-go="upload">${ic('i-camera')} رفع درس</button></div>
+ <div class="uphero th-blue"><div><h2>صوّر درس اليوم</h2><div style="opacity:.92">ارفع صورة الكتاب أو ورقة النشاط، والأسئلة تجهز خلال دقيقة.</div></div><div class="frm"><button class="go" data-go="upload">${ic('i-camera')} رفع درس</button><button class="go" data-addkidtop="1" style="background:transparent;color:#fff;border:3px solid #fff">+ أضف طفل</button></div></div>
  <div class="pgrid">${S.kids.map(k=>parentPanel(k.id)).join('')}</div>
  <div class="pgrid">
   <div class="panel" style="border-top-color:var(--gold)"><h2>الهدايا</h2>
@@ -649,6 +649,7 @@ app.addEventListener('click',async e=>{
  if(d.bonus){const p=prog(d.bonus);p.earned+=5;await saveProgress(d.bonus,p);render();toast('أضفنا ٥ نجوم لـ'+kidName(d.bonus));return}
  if(d.theme){V.newTheme=d.theme;const nm=($('#kname')||{}).value||'',gr=($('#kgrade')||{}).value;render();if($('#kname')){$('#kname').value=nm;if(gr)$('#kgrade').value=gr}return}
  if(d.addkid){V.addKid=true;render();return}
+ if(d.addkidtop){V.addKid=true;render();const f=$('#kidf');if(f){f.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>$('#kname')&&$('#kname').focus(),300)}return}
  if(d.delk){if(V.confirmKid!==d.delk){V.confirmKid=d.delk;render();return}V.confirmKid=null;await safe(()=>API.delKid(d.delk));render();return}
  if(d.dels){if(V.confirmDel!==d.dels){V.confirmDel=d.dels;render();return}V.confirmDel=null;if(await safe(()=>API.delSet(d.dels).then(()=>true))){toast('انحذف الدرس');if(V.view==='upload')go({view:'parent'});else render()}return}
  if(d.view){go({view:'view',set:d.view});return}

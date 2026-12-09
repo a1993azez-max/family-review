@@ -11,7 +11,7 @@
    - اسم المشروع: `family-review`.
    - المنطقة: أقرب منطقة، مثلاً Frankfurt أو Mumbai.
 2. افتح **SQL Editor** ← **New query**، والصق محتوى `supabase/schema.sql` كامل ← **Run**.
-3. افتح **Authentication ← URL Configuration**، وحط رابط الموقع في **Site URL**، مثلاً `https://a1993azez-max.github.io/family-review/`.
+3. افتح **Authentication ← URL Configuration**، وحط رابط الموقع في **Site URL**، مثلاً `https://wajibi.github.io/`.
 4. افتح **Project Settings ← API**، وانسخ **Project URL** و **anon public key** إلى `config.js`. هذا المفتاح آمن للنشر.
 
 ## ٢. Claude API (قراءة الصور وكتابة الأسئلة) — حسب الاستخدام

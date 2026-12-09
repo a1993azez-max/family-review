@@ -298,6 +298,11 @@ const Demo={
  async addRequest(r){const x={id:uid(),...r};S.requests.unshift(x);this.sync();return x},
  async setRequest(){this.sync()},
  async delSet(id){S.sets=S.sets.filter(s=>s.id!==id);this.sync()},
+ async isAdmin(){return true},
+ async adminStats(){const d=new Date().toISOString();return {totals:{families:3,kids:5,sets:14,sets_today:4,uploads:6,suggests:8,solved:11},families:[
+  {email:'sister@example.test',joined:d,last_login:d,kids:2,grades:'2،5',uploads:4,suggests:3,solved:6,last_active:d},
+  {email:'brother@example.test',joined:new Date(Date.now()-864e5).toISOString(),last_login:null,kids:1,grades:'3',uploads:0,suggests:0,solved:0,last_active:null},
+  {email:'demo@example.test',joined:new Date(Date.now()-3*864e5).toISOString(),last_login:d,kids:2,grades:'1،4',uploads:2,suggests:5,solved:5,last_active:new Date(Date.now()-5*36e5).toISOString()}]}},
  async generate({kid,subject,date,note,files,mode},step){
   if(mode!=='suggest'){step('نجهز الصور…');for(const f of files)await prepFile(f)}
   step('نكتب الأسئلة…');await new Promise(r=>setTimeout(r,1400));
@@ -372,6 +377,8 @@ const Cloud={
  async addRequest(r){const x=this.chk(await this.sb.from('requests').insert({kid_id:r.kid,gift:r.gift,cost:r.cost}).select().single());const y={id:x.id,kid:x.kid_id,gift:x.gift,cost:x.cost,status:x.status,at:x.created_at};S.requests.unshift(y);return y},
  async setRequest(id,st){this.chk(await this.sb.from('requests').update({status:st}).eq('id',id))},
  async delSet(id){this.chk(await this.sb.from('sets').delete().eq('id',id));S.sets=S.sets.filter(s=>s.id!==id)},
+ async isAdmin(){try{const {data,error}=await this.sb.rpc('is_admin');return !error&&data===true}catch(e){return false}},
+ async adminStats(){return this.chk(await this.sb.rpc('admin_stats'))},
  async generate({kid,subject,date,note,files,mode},step){
   const paths=[];
   for(let i=0;mode!=='suggest'&&i<files.length;i++){
@@ -707,7 +714,7 @@ function pinView(){
 }
 function pinPress(d){
  if(d==='⌫')pinBuf=pinBuf.slice(0,-1);else if(pinBuf.length<4)pinBuf+=d;
- if(pinBuf.length===4){if(pinBuf===S.family.pin){pinBuf='';go({view:'parent'});return}toast('الرمز غلط');pinBuf=''}
+ if(pinBuf.length===4){if(pinBuf===S.family.pin){pinBuf='';go({view:'parent'});if(S.admin===undefined)API.isAdmin().then(x=>{S.admin=x;if(x&&V.view==='parent')render()});return}toast('الرمز غلط');pinBuf=''}
  render();
 }
 function parentPanel(k){
@@ -750,10 +757,32 @@ function parentView(){
    <h3 style="margin-top:16px">صوت القراءة</h3>
    ${voicePanel()}
    <p class="note">الحساب: <span dir="ltr">${esc(S.user&&S.user.email||'')}</span></p>
+   ${S.admin?'<div class="frm"><button class="sbtn ok" data-admin="1">📊 لوحة المالك</button></div>':''}
    <div class="frm"><button class="sbtn" data-logout="1">${V.confirmOut?'متأكد؟ الأولاد بيحتاجون دخول مرة ثانية':'تسجيل خروج'}</button></div>
   </div>
  </div></div>`;
 }
+const ago=t=>{if(!t)return'—';const m=(Date.now()-new Date(t))/6e4;if(m<60)return'قبل '+Math.max(1,Math.round(m))+' دقيقة';const h=m/60;if(h<24)return'قبل '+Math.round(h)+' ساعة';const d=Math.round(h/24);return d===1?'أمس':'قبل '+d+' يوم'};
+function adminView(){
+ const A=V.adminData;
+ const top=`${demoBar()}<div class="top"><button class="pbtn" data-go="parent">→ ولي الأمر</button><div class="brand">لوحة المالك</div><button class="pbtn" data-admin="1">تحديث</button></div>`;
+ if(!A)return top+'<div class="hint">'+(V.adminErr?esc(V.adminErr):'جاري التحميل…')+'</div>';
+ const t=A.totals,F=A.families||[];
+ const tried=F.filter(f=>f.uploads+f.suggests>0).length,active=F.filter(f=>f.last_active&&Date.now()-new Date(f.last_active)<7*864e5).length;
+ const tile=(n,l)=>`<div class="panel" style="text-align:center;padding:14px"><div style="font-size:30px;font-weight:800">${esc(n)}</div><div class="mut">${l}</div></div>`;
+ const st=f=>f.solved>0?'<span class="tag ok">يستخدم</span>':f.uploads+f.suggests>0?'<span class="tag">جرّب</span>':f.kids>0?'<span class="tag">أضاف أولاد</span>':'<span class="tag no">سجّل بس</span>';
+ return top+`<div class="wrap" style="padding-bottom:40px">
+ <div class="pgrid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+  ${tile(t.families,'حسابات')}${tile(tried,'جرّبوا درس')}${tile(active,'نشطين هالأسبوع')}${tile(t.kids,'أطفال')}
+  ${tile(t.sets,'دروس تجهّزت')}${tile(t.sets_today,'دروس اليوم')}${tile(t.uploads+' / '+t.suggests,'صور / اقتراح')}${tile(t.solved,'دروس انحلّت')}
+ </div>
+ <div class="panel" style="margin-top:14px;overflow-x:auto"><h2>العائلات</h2>
+ <table style="width:100%;border-collapse:collapse;font-size:15px"><thead><tr style="text-align:right;border-bottom:2px solid var(--line)"><th style="padding:8px">الإيميل</th><th>الحالة</th><th>سجّل</th><th>أطفال (الصفوف)</th><th>صور</th><th>اقتراح</th><th>انحلّ</th><th>آخر نشاط</th></tr></thead>
+ <tbody>${F.map(f=>`<tr style="border-bottom:1px solid var(--line)"><td style="padding:8px" dir="ltr">${esc(f.email)}</td><td>${st(f)}</td><td>${ago(f.joined)}</td><td>${esc(f.kids)}${f.grades?' ('+esc(f.grades)+')':''}</td><td>${esc(f.uploads)}</td><td>${esc(f.suggests)}</td><td>${esc(f.solved)}</td><td>${ago(f.last_active)}</td></tr>`).join('')||'<tr><td colspan="8">ما في حسابات.</td></tr>'}</tbody></table>
+ <p class="note">"انحلّ" = دروس خلّصها الأولاد. ما تظهر أسماء الأطفال ولا الأسئلة. تكلفة Claude الفعلية تشوفها في Claude Console ← Usage.</p></div></div>`;
+}
+async function openAdmin(){V.adminData=null;V.adminErr='';go({view:'admin'});try{V.adminData=await API.adminStats()}catch(e){V.adminErr='ما قدرنا نجيب الأرقام: '+(e.message||e)}if(V.view==='admin')render()}
+
 function voicePanel(){
  const pr=vPrefs();
  const sel=(lang,label)=>{const list=voicesFor(lang);const cur=bestVoice(lang);
@@ -834,6 +863,7 @@ function render(){
  else if(v==='store')h=storeView();
  else if(v==='pin')h=pinView();
  else if(v==='parent')h=parentView();
+ else if(v==='admin')h=adminView();
  else if(v==='upload')h=uploadView();
  else if(v==='view')h=viewSet();
  else h=S.kids.length?home():setupView();
@@ -882,9 +912,10 @@ app.addEventListener('click',async e=>{
  if(d.delk){if(V.confirmKid!==d.delk){V.confirmKid=d.delk;render();return}V.confirmKid=null;await safe(()=>API.delKid(d.delk));render();return}
  if(d.dels){if(V.confirmDel!==d.dels){V.confirmDel=d.dels;render();return}V.confirmDel=null;if(await safe(()=>API.delSet(d.dels).then(()=>true))){toast('انحذف الدرس');if(V.view==='upload')go({view:'parent'});else render()}return}
  if(d.view){go({view:'view',set:d.view});return}
+ if(d.admin){openAdmin();return}
  if(d.rate){saveVPrefs({rate:d.rate});render();speakParts([ 'هذا مثال على سرعة القراءة. كم تفاحة في الصورة؟' ],false);return}
  if(d.testv){speakParts(d.testv==='ar'?['أهلاً! كم يساوي ثلاثة زائد اثنين؟','اختر:','أربعة','خمسة','ستة']:['Hello! Which one is a fruit?','Choose:','Apple','Chair','Car'],d.testv==='en');return}
- if(d.logout){if(!V.confirmOut){V.confirmOut=true;render();return}await API.signOut();S.user=null;go({view:'auth',mode:'in'});return}
+ if(d.logout){if(!V.confirmOut){V.confirmOut=true;render();return}await API.signOut();S.user=null;S.admin=undefined;go({view:'auth',mode:'in'});return}
  if(d.upk){V.up.kid=d.upk;keepNote();render();return}
  if(d.upm){V.up.mode=d.upm;keepNote();render();return}
  if(d.suggest){kidSuggest(V.kid,d.suggest);return}

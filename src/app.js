@@ -228,6 +228,10 @@ ${Array.from({length:26},(_,i)=>{let s=(i+3)*16807%2147483647;const x=s%400;s=s*
 
 /* ---------- auth + setup ---------- */
 const demoBar=()=>CLOUD?'':'<div class="demo">نسخة تجريبية: البيانات في هذا الجهاز بس، والأسئلة أمثلة.</div>';
+// first visit on this device → sign-up form; anyone who has logged in here before → login form
+const SEEN='fam-seen-v1';
+const authMode=()=>{try{return localStorage.getItem(SEEN)?'in':'up'}catch(e){return 'up'}};
+const markSeen=()=>{try{localStorage.setItem(SEEN,'1')}catch(e){}};
 function authView(){
  if(V.mode==='forgot')return`${demoBar()}<div class="box th-blue"><h1 style="text-align:center">نسيت كلمة السر</h1>
  <p class="mut" style="text-align:center">اكتب إيميلك، ونرسل لك رابط تختار منه كلمة سر جديدة.</p>
@@ -240,7 +244,7 @@ function authView(){
  <p class="mut" style="text-align:center">صوّر درس اليوم، وأولادك يلقون مراجعة جاهزة بشكل لعبة.</p>
  <form id="authf">
   <div class="field"><label for="em">الإيميل</label><input id="em" type="email" autocomplete="email" required dir="ltr" value="${esc(V.email||'')}"></div>
-  <div class="field"><label for="pw">كلمة السر</label><input id="pw" type="password" autocomplete="${up?'new-password':'current-password'}" minlength="8" required dir="ltr"></div>
+  <div class="field"><label for="pw">كلمة السر</label><input id="pw" type="password" autocomplete="${up?'new-password':'current-password'}" minlength="8" required dir="ltr">${up?'<div class="mut" style="font-size:14px;margin-top:4px">اختر كلمة سر جديدة، ٨ حروف أو أكثر</div>':''}</div>
   ${V.err?`<div class="err">${esc(V.err)}</div>`:''}${V.msg?`<div class="ok-msg">${esc(V.msg)}</div>`:''}
   <button class="go wide" style="margin-top:18px" ${V.busy?'disabled':''}>${up?'افتح حساب للعائلة':'دخول'}</button>
  </form>
@@ -711,9 +715,9 @@ app.addEventListener('submit',async e=>{
   try{
    const r=V.mode==='up'?await API.signUp(email,pw):await API.signIn(email,pw);
    if(r.confirm){V.busy=false;V.mode='in';V.msg='أرسلنا لك رابط تأكيد على الإيميل. افتحه وبعدها سجّل دخول.';render();return}
-   S.user=r.user;await enter();
+   markSeen();S.user=r.user;await enter();
   }catch(err){console.error(err);V.busy=false;const m=String(err&&err.message||'');
-   V.err=/invalid login/i.test(m)?'الإيميل أو كلمة السر غلط.':/already registered/i.test(m)?'هذا الإيميل عنده حساب، سجّل دخول.':/confirm/i.test(m)?'لازم تأكد الإيميل أول، شوف بريدك.':/password/i.test(m)?'كلمة السر لازم ٨ حروف أو أكثر.':errMsg(err);render()}
+   V.err=/invalid login/i.test(m)?'الإيميل أو كلمة السر غلط.':/already registered/i.test(m)?(V.mode='in','هذا الإيميل عنده حساب، اكتب كلمة السر واضغط دخول.'):/confirm/i.test(m)?'لازم تأكد الإيميل أول، شوف بريدك.':/password/i.test(m)?'كلمة السر لازم ٨ حروف أو أكثر.':errMsg(err);render()}
   return;
  }
  if(f.id==='forgotf'){
@@ -746,7 +750,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.user&&CLOUD&&['home','kid'].includes(V.view))API.load().then(render).catch(()=>{})});
 loadVoices();
 
-async function enter(){
+async function enter(){markSeen();
  V={view:'loading'};render();
  try{await API.load()}catch(e){console.error(e);app.innerHTML=`<div class="box"><h2>ما قدرنا نفتح المنصة</h2><p class="mut">${esc(errMsg(e))}</p><button class="go" onclick="location.reload()">جرّب مرة ثانية</button></div>`;return}
  go({view:S.kids.length?'home':'setup'});
@@ -754,7 +758,7 @@ async function enter(){
 (async()=>{
  try{S.user=await API.init()}catch(e){console.error(e);app.innerHTML='<div class="box"><h2>ما قدرنا نتصل</h2><p class="mut">تأكد من الإنترنت وجرّب مرة ثانية.</p><button class="go" onclick="location.reload()">جرّب مرة ثانية</button></div>';return}
  if(CLOUD&&Cloud.recovery&&S.user)go({view:'newpw'});
- else if(S.user)await enter();else go({view:'auth',mode:'in'});
+ else if(S.user)await enter();else go({view:'auth',mode:authMode()});
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 })();
 }
